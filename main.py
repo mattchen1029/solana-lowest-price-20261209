@@ -17,6 +17,7 @@ Reasoning (as of 2026-12-09 ~10:15 CST):
 """
 
 import os
+import re
 
 # The prediction: one exact price plus a concrete, checkable reason.
 PREDICTION = (
@@ -24,9 +25,41 @@ PREDICTION = (
     "Dec 6 $56.49 low and sweeps stops toward Dec 5's $52.41."
 )
 
+# A prediction line must open with the exact price it calls, so the
+# judge can read the number at a glance. Anything else is a bug in
+# the entry, not a prediction, and must fail loudly instead of
+# writing a malformed line to /output/entry.txt.
+_PRICE_RE = re.compile(r"^SOL bottoms at \$(\d+\.\d{2})\s+\S")
+
+
+def validate_prediction(text: str) -> float:
+    """Check the line against the kit's gate and its own format.
+
+    Returns the called price as a float. Raises ValueError on any
+    violation so the entry never ships a bad line.
+    """
+    stripped = text.strip()
+    if not stripped:
+        raise ValueError("prediction line is empty or only whitespace")
+    if not 1 <= len(stripped) <= 180:
+        raise ValueError(
+            f"prediction line must be 1-180 chars, got {len(stripped)}"
+        )
+    match = _PRICE_RE.match(stripped)
+    if match is None:
+        raise ValueError(
+            "prediction line must start with 'SOL bottoms at $<price> '"
+            " followed by a reason"
+        )
+    price = float(match.group(1))
+    if not 0 < price < 1000:
+        raise ValueError(f"called price ${price:.2f} is outside 0-1000 USD")
+    return price
+
 
 def main() -> None:
     text = PREDICTION.strip()
+    price = validate_prediction(text)
     assert 1 <= len(text) <= 180, f"entry must be 1-180 chars, got {len(text)}"
     out_dir = "/output"
     os.makedirs(out_dir, exist_ok=True)
